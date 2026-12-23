@@ -966,7 +966,14 @@ elif STAGE == "camera":
     build_output()
 scene=bpy.context.scene
 # EEVEE preview settings keep interactive viewport and preview rendering responsive.
-scene.render.engine="BLENDER_EEVEE_NEXT"
+# Blender engine identifiers vary between releases/builds.
+available_engines = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+if "BLENDER_EEVEE_NEXT" in available_engines:
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
+elif "BLENDER_EEVEE" in available_engines:
+    scene.render.engine = "BLENDER_EEVEE"
+else:
+    scene.render.engine = "BLENDER_WORKBENCH"
 scene.render.resolution_x=1600
 scene.render.resolution_y=900
 scene.render.resolution_percentage=60
