@@ -403,19 +403,8 @@ cam_data.dof.focus_object = bpy.data.objects.get("Consciousness seed | inner lig
 cam_data.dof.aperture_fstop = 8
 scene.camera = cam
 
-# Compositor glow for emissive data paths.
-scene.use_nodes = True
-tree = scene.node_tree
-tree.nodes.clear()
-rl = tree.nodes.new("CompositorNodeRLayers")
-glare = tree.nodes.new("CompositorNodeGlare")
-glare.glare_type = "FOG_GLOW"
-glare.quality = "HIGH"
-glare.threshold = 1.4
-glare.size = 8
-comp = tree.nodes.new("CompositorNodeComposite")
-tree.links.new(rl.outputs["Image"], glare.inputs["Image"])
-tree.links.new(glare.outputs["Image"], comp.inputs["Image"])
+# Emissive materials provide the glow directly. Avoid a compositor node tree
+# here because Blender 5.x builds differ in their compositor Python API.
 
 # Make camera active and save.
 bpy.ops.object.select_all(action="DESELECT")
