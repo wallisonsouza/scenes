@@ -846,6 +846,7 @@ def build_lighting():
     
 
 def build_camera():
+    global main_cam
     # ----------------------------- CAMERA --------------------------------
     def camera(name, loc, target, lens=35):
         d=bpy.data.cameras.new(name); d.lens=lens
