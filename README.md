@@ -1,24 +1,59 @@
 # Escape Protocol — The Boot Sector
 
-Procedural, architectural-scale Blender scene generator for the first Escape Protocol environment.
+Procedural, metre-scale Blender environment for the first Escape Protocol region.
 
 ## Requirements
 
 - Blender 4.x or newer
-- Cycles enabled (bundled with Blender)
-- No Python packages or external assets required
+- No external Python packages or downloaded assets
 
-## Generate the scene
+## Important: build in stages
 
-From the repository root:
+Do **not** run the old one-shot workflow. The generator now creates one part at a time and saves after every stage. This keeps Blender responsive and lets you stop between districts.
+
+From the repository root, run the base structure first:
 
 ```bash
-blender --background --python blender/the_boot_sector.py
+blender --background --python blender/the_boot_sector.py -- --stage base
 ```
 
-The script saves `The_Boot_Sector.blend` in Blender's current working directory (the `//` output path).
+Then append each district to the saved `The_Boot_Sector.blend` file, one Blender process at a time:
 
-Open the resulting blend file and render the active **Hero | Boot Sector establishing shot** camera. The script also creates individual interior cameras for each district.
+```bash
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage awakening
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage power
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage plant
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage security
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage control
+```
+
+Optional stages should be run only after the main districts:
+
+```bash
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage transit
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage details
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage lighting
+blender --background The_Boot_Sector.blend --python blender/the_boot_sector.py -- --stage camera
+```
+
+Each command opens the existing blend file, adds only the requested part, and saves it again. Close Blender between commands if running interactively. If a stage is too heavy, skip `details` or run it later. The `base` stage creates the cavern shell and district floors; the five district stages add their own architecture.
+
+## Stage names
+
+| Stage | Adds |
+|---|---|
+| `base` | Cavern shell, structural roof, utility trunks and district floors |
+| `awakening` | Awakening Chamber |
+| `power` | Power Distribution |
+| `plant` | Initialization Plant |
+| `security` | Boot Security |
+| `control` | Boot Control |
+| `transit` | Connecting corridors and exposed utility bridges |
+| `details` | Small props, cable bundles, ladders, warning details |
+| `lighting` | Industrial lighting and atmospheric haze |
+| `camera` | Hero and interior cameras plus compositor setup |
+
+The script uses EEVEE preview settings (1600×900 at 60%) to avoid starting with an expensive Cycles render. You can switch to Cycles and raise resolution/samples after the scene is assembled.
 
 ## Districts
 
@@ -28,10 +63,4 @@ Open the resulting blend file and render the active **Hero | Boot Sector establi
 4. Boot Security — biometric scanner, fortified control room, guard towers, fencing and bollards.
 5. Boot Control — concentric command platform, central boot core, radial bridges and command consoles.
 
-The environment uses metre-scale dimensions, procedural weathered materials, layered architectural geometry, practical industrial lighting, subtle atmospheric volume and a cinematic overview camera.
-
-## Performance
-
-This is a high-detail environment generator, not a low-poly preview. The default render is 2560x1440 with 48 Cycles samples. For a faster preview, reduce `CFG["render_samples"]`, `CFG["resolution_x"]`, and `CFG["resolution_y"]` near the top of the script. Reduce `CFG["detail_density"]` only after adapting the detail-generation loops; it is reserved for future tuning.
-
-The script creates geometry procedurally and does not download textures or models. For a final AAA-quality production asset, replace selected procedural surfaces and hero props with authored or licensed PBR textures, decals, and high-resolution meshes.
+The generator builds procedural geometry and materials. It is a substantial blockout/architectural foundation, not a finished AAA asset; authored hero props, scanned PBR materials and decals can be added later.
