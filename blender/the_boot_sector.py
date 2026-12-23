@@ -1,13 +1,8 @@
-# The Boot Sector — staged Blender generator (one stage per run)
+# The Boot Sector — complete one-command Blender generator
 import bpy, math, random, sys, os
 from mathutils import Vector
 from math import sin, cos, pi
-from mathutils.noise import noise_vector
-ARGS = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
-STAGE = ARGS[ARGS.index("--stage")+1] if "--stage" in ARGS else "base"
-VALID = {"base","awakening","power","plant","security","control","transit","details","lighting","camera"}
-if STAGE not in VALID: raise SystemExit("Stage must be one of: "+", ".join(sorted(VALID)))
-SEED=73191
+SEED = 73191
 random.seed(SEED)
 # The Boot Sector — Escape Protocol
 # Blender 4.x / 5.x scene generator
@@ -25,21 +20,19 @@ SEED = 73191
 random.seed(SEED)
 # ----------------------------- CONFIG ---------------------------------
 CFG = {
-    "render_samples": 48,
+    "render_samples": 24,
     "resolution_x": 2560,
     "resolution_y": 1440,
     "render_scale": 100,
     "camera_lens": 32,
-    "detail_density": 1.0,   # raise to 1.5 for more clutter; lower for faster preview
+    "detail_density": 0.65,  # balanced density for faster full-scene generation
     "create_interior_cameras": True,
     "save_file": "//The_Boot_Sector.blend",
 }
 # ----------------------------- RESET ----------------------------------
-if STAGE == "base":
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.object.delete(use_global=False)
-for datablocks in (bpy.data.materials, bpy.data.curves, bpy.data.meshes, bpy.data.cameras, bpy.data.lights):
-    pass
+# Always build the complete scene from a clean file.
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete(use_global=False)
 scene = bpy.context.scene
 scene.unit_settings.system = "METRIC"
 scene.unit_settings.scale_length = 1.0
@@ -129,60 +122,109 @@ def bevel(obj, width=0.08, segments=3):
         mod2.keep_sharp = True
     return obj
 
+_PRIMITIVE_MESHES = {}
+
+def _mat_key(mat):
+    return mat.name if mat else "__none__"
+
+def _cube_mesh(mat):
+    key = ("cube", _mat_key(mat))
+    mesh = _PRIMITIVE_MESHES.get(key)
+    if mesh is None:
+        mesh = bpy.data.meshes.new("Shared unit cube")
+        mesh.from_pydata([(-.5,-.5,-.5),(.5,-.5,-.5),(.5,.5,-.5),(-.5,.5,-.5),
+                          (-.5,-.5,.5),(.5,-.5,.5),(.5,.5,.5),(-.5,.5,.5)], [],
+                         [(0,3,2,1),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
+        if mat: mesh.materials.append(mat)
+        mesh.update()
+        _PRIMITIVE_MESHES[key] = mesh
+    return mesh
+
 def cube(name, loc, scale, mat, edge=0.04, rot=None):
-    # Build the mesh directly: avoids context-dependent bpy.ops calls per piece.
-    sx, sy, sz = (float(v) * 0.5 for v in scale)
-    verts = [(-sx,-sy,-sz),(sx,-sy,-sz),(sx,sy,-sz),(-sx,sy,-sz),
-             (-sx,-sy,sz),(sx,-sy,sz),(sx,sy,sz),(-sx,sy,sz)]
-    faces = [(0,3,2,1),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)]
-    mesh = bpy.data.meshes.new(name + "Mesh")
-    mesh.from_pydata(verts, [], faces)
-    mesh.update()
-    o = bpy.data.objects.new(name, mesh)
+    o = bpy.data.objects.new(name, _cube_mesh(mat))
     bpy.context.collection.objects.link(o)
     o.location = loc
+    o.scale = scale
     if rot: o.rotation_euler = rot
-    apply_mat(o, mat)
-    # Keep bevels only on visually substantial pieces; tiny repeated parts
-    # otherwise create thousands of expensive modifier stacks.
     if edge >= 0.12 and min(scale) >= 0.25:
         mod = o.modifiers.new("Manufactured edge radius", "BEVEL")
-        mod.width, mod.segments = min(edge, 0.18), 1
+        mod.width = min(edge / max(min(scale), 0.001), 0.35)
+        mod.segments = 1
     return o
+
+def _cylinder_mesh(mat, vertices):
+    key = ("cylinder", _mat_key(mat), vertices)
+    mesh = _PRIMITIVE_MESHES.get(key)
+    if mesh is None:
+        verts = []
+        for z in (-0.5, 0.5):
+            for i in range(vertices):
+                a = 2.0 * pi * i / vertices
+                verts.append((cos(a), sin(a), z))
+        faces = [tuple(range(vertices-1, -1, -1)), tuple(range(vertices, vertices*2))]
+        for i in range(vertices):
+            j = (i + 1) % vertices
+            faces.append((i, j, j + vertices, i + vertices))
+        mesh = bpy.data.meshes.new("Shared unit cylinder")
+        mesh.from_pydata(verts, [], faces)
+        if mat: mesh.materials.append(mat)
+        mesh.update()
+        for poly in mesh.polygons:
+            if len(poly.vertices) == 4: poly.use_smooth = True
+        _PRIMITIVE_MESHES[key] = mesh
+    return mesh
 
 def cyl(name, loc, radius, depth, mat, vertices=24, rot=None, edge=0.025):
-    # Direct mesh construction is substantially cheaper than primitive_add.
-    verts = []
-    half = depth * 0.5
-    for z in (-half, half):
-        for i in range(vertices):
-            a = 2.0 * pi * i / vertices
-            verts.append((radius * cos(a), radius * sin(a), z))
-    faces = []
-    faces.append(tuple(range(vertices - 1, -1, -1)))
-    faces.append(tuple(range(vertices, vertices * 2)))
-    for i in range(vertices):
-        j = (i + 1) % vertices
-        faces.append((i, j, j + vertices, i + vertices))
-    mesh = bpy.data.meshes.new(name + "Mesh")
-    mesh.from_pydata(verts, [], faces)
-    mesh.update()
-    o = bpy.data.objects.new(name, mesh)
+    o = bpy.data.objects.new(name, _cylinder_mesh(mat, vertices))
     bpy.context.collection.objects.link(o)
     o.location = loc
+    o.scale = (radius, radius, depth)
     if rot: o.rotation_euler = rot
-    for poly in mesh.polygons:
-        if len(poly.vertices) == 4: poly.use_smooth = True
-    apply_mat(o, mat)
     if edge >= 0.08 and radius >= 0.25:
         mod = o.modifiers.new("Manufactured edge radius", "BEVEL")
-        mod.width, mod.segments = min(edge, 0.12), 1
+        mod.width = min(edge / max(min(radius, depth), 0.001), 0.25)
+        mod.segments = 1
     return o
 
+def _sphere_mesh(mat, segments=16, rings=8):
+    key = ("sphere", _mat_key(mat), segments, rings)
+    mesh = _PRIMITIVE_MESHES.get(key)
+    if mesh is None:
+        verts = [(0.0, 0.0, -1.0)]
+        for j in range(1, rings):
+            phi = -pi/2 + pi*j/rings
+            for i in range(segments):
+                theta = 2*pi*i/segments
+                verts.append((cos(phi)*cos(theta), cos(phi)*sin(theta), sin(phi)))
+        top = len(verts)
+        verts.append((0.0, 0.0, 1.0))
+        faces = []
+        for i in range(segments):
+            ni = (i+1) % segments
+            faces.append((0, 1+ni, 1+i))
+        for j in range(rings-2):
+            row = 1 + j*segments
+            nxt = row + segments
+            for i in range(segments):
+                ni = (i+1) % segments
+                faces.append((row+i, row+ni, nxt+ni, nxt+i))
+        last = 1 + (rings-2)*segments
+        for i in range(segments):
+            ni = (i+1) % segments
+            faces.append((last+i, last+ni, top))
+        mesh = bpy.data.meshes.new("Shared UV sphere")
+        mesh.from_pydata(verts, [], faces)
+        if mat: mesh.materials.append(mat)
+        mesh.update()
+        for poly in mesh.polygons: poly.use_smooth = True
+        _PRIMITIVE_MESHES[key] = mesh
+    return mesh
+
 def uv_sphere(name, loc, scale, mat):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, location=loc)
-    o=bpy.context.object; o.name=name; o.scale=scale
-    apply_mat(o,mat)
+    o = bpy.data.objects.new(name, _sphere_mesh(mat))
+    bpy.context.collection.objects.link(o)
+    o.location = loc
+    o.scale = scale
     return o
 
 def beam(name, a, b, width, mat, depth=None):
@@ -805,7 +847,7 @@ def build_details():
             for z in (1.5,2.5,3.5):
                 uv_sphere("Cabinet status LED",(x+0.8,y-1.18,z),(0.09,0.06,0.09),CYAN if z!=2.5 else AMBER)
     # Dense overhead cable bundles spanning the entire complex.
-    for bundle in range(12):
+    for bundle in range(8):
         y=-180+bundle*32
         z=56+random.uniform(-5,10)
         pts=[(-410,y,z),(-250,y+random.uniform(-5,5),z+random.uniform(-2,2)),
@@ -823,7 +865,7 @@ def build_details():
                 for z in range(5,70,10):
                     cube("Riser clamp",(xx,y,z),(1.2,1.2,0.3),STEEL,0.05)
     # Scattered maintenance carts, tool chests, drums and cable reels.
-    for i in range(55):
+    for i in range(max(18, int(55 * CFG["detail_density"]))):
         x=random.uniform(-400,490); y=random.choice([-1,1])*random.uniform(100,290)
         if random.random()<0.45:
             cube("Mobile maintenance tool chest",(x,y,1.1),(2.6,1.5,2.0),STEEL,0.12)
@@ -852,7 +894,7 @@ def build_details():
             for z in range(1,24):
                 cube("Access ladder rung",(x,y,z),(1.3,0.16,0.12),STEEL_WORN,0.025)
     # Atmospheric steam leaks: small emissive warning beacons and vent stacks.
-    for i in range(28):
+    for i in range(max(10, int(28 * CFG["detail_density"]))):
         x=random.uniform(-390,490); y=random.choice([-1,1])*random.uniform(120,280)
         cyl("Steam vent stack",(x,y,3),0.65,6,STEEL,20)
         cyl("Vent stack rim",(x,y,6.1),0.9,0.35,STEEL_WORN,20)
@@ -941,30 +983,30 @@ def build_output():
     # Select hero camera and save.
     for o in bpy.context.selected_objects: o.select_set(False)
     main_cam.select_set(True); bpy.context.view_layer.objects.active=main_cam
-    bpy.ops.wm.save_as_mainfile(filepath=bpy.path.abspath(CFG["save_file"]))
+    # The complete scene is saved once at the end of the script.
     print("The Boot Sector generated. Hero camera:", main_cam.name)
     print("Saved:", bpy.path.abspath(CFG["save_file"]))
     print("Render with: blender -b The_Boot_Sector.blend -o //The_Boot_Sector_Hero -F PNG -f 1")
     
 
-if STAGE == "base":
-    print("[1/2] Building cavern shell and infrastructure...", flush=True)
-    build_environment()
-    print("[1/2] Cavern shell complete. Building five district floors...", flush=True)
-    build_spine()
-    print("[2/2] Base geometry complete.", flush=True)
-elif STAGE == "awakening": build_awakening()
-elif STAGE == "power": build_power()
-elif STAGE == "plant": build_plant()
-elif STAGE == "security": build_security()
-elif STAGE == "control": build_control()
-elif STAGE == "transit": build_transit()
-elif STAGE == "details": build_details()
-elif STAGE == "lighting": build_lighting()
-elif STAGE == "camera":
-    build_camera()
-    build_output()
-scene=bpy.context.scene
+# -------------------------- COMPLETE BUILD -----------------------------
+def run_build_step(label, function):
+    print("\n[BOOT SECTOR] " + label + " ...", flush=True)
+    function()
+    print("[BOOT SECTOR] " + label + " complete | objects: " + str(len(scene.objects)), flush=True)
+
+run_build_step("01/10 Cavern shell", build_environment)
+run_build_step("02/10 District floors and main spine", build_spine)
+run_build_step("03/10 Awakening Chamber", build_awakening)
+run_build_step("04/10 Power Distribution", build_power)
+run_build_step("05/10 Initialization Plant", build_plant)
+run_build_step("06/10 Boot Security", build_security)
+run_build_step("07/10 Boot Control", build_control)
+run_build_step("08/10 Transit corridors", build_transit)
+run_build_step("09/10 Industrial micro-details", build_details)
+run_build_step("10/10 Lighting and cameras", lambda: (build_lighting(), build_camera(), build_output()))
+scene = bpy.context.scene
+
 # EEVEE preview settings keep interactive viewport and preview rendering responsive.
 # Blender engine identifiers vary between releases/builds.
 available_engines = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
@@ -984,4 +1026,5 @@ scene.render.film_transparent=False
 if hasattr(scene,"eevee"): scene.eevee.taa_render_samples=16
 out=bpy.path.abspath("//The_Boot_Sector.blend")
 bpy.ops.wm.save_as_mainfile(filepath=out)
-print("Stage complete:",STAGE,"| objects:",len(scene.objects),"| saved:",out)
+print("COMPLETE SCENE GENERATED | objects:", len(scene.objects), "| saved:", out, flush=True)
+print("Render: blender -b The_Boot_Sector.blend -o //The_Boot_Sector_Hero -F PNG -f 1", flush=True)
