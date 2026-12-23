@@ -130,19 +130,53 @@ def bevel(obj, width=0.08, segments=3):
     return obj
 
 def cube(name, loc, scale, mat, edge=0.04, rot=None):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
-    o=bpy.context.object; o.name=name
-    o.dimensions=scale
-    if rot: o.rotation_euler=rot
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    apply_mat(o,mat); bevel(o,edge)
+    # Build the mesh directly: avoids context-dependent bpy.ops calls per piece.
+    sx, sy, sz = (float(v) * 0.5 for v in scale)
+    verts = [(-sx,-sy,-sz),(sx,-sy,-sz),(sx,sy,-sz),(-sx,sy,-sz),
+             (-sx,-sy,sz),(sx,-sy,sz),(sx,sy,sz),(-sx,sy,sz)]
+    faces = [(0,3,2,1),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)]
+    mesh = bpy.data.meshes.new(name + "Mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(o)
+    o.location = loc
+    if rot: o.rotation_euler = rot
+    apply_mat(o, mat)
+    # Keep bevels only on visually substantial pieces; tiny repeated parts
+    # otherwise create thousands of expensive modifier stacks.
+    if edge >= 0.12 and min(scale) >= 0.25:
+        mod = o.modifiers.new("Manufactured edge radius", "BEVEL")
+        mod.width, mod.segments = min(edge, 0.18), 1
     return o
 
 def cyl(name, loc, radius, depth, mat, vertices=24, rot=None, edge=0.025):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=depth, location=loc)
-    o=bpy.context.object; o.name=name
-    if rot: o.rotation_euler=rot
-    apply_mat(o,mat); bevel(o,edge)
+    # Direct mesh construction is substantially cheaper than primitive_add.
+    verts = []
+    half = depth * 0.5
+    for z in (-half, half):
+        for i in range(vertices):
+            a = 2.0 * pi * i / vertices
+            verts.append((radius * cos(a), radius * sin(a), z))
+    faces = []
+    faces.append(tuple(range(vertices - 1, -1, -1)))
+    faces.append(tuple(range(vertices, vertices * 2)))
+    for i in range(vertices):
+        j = (i + 1) % vertices
+        faces.append((i, j, j + vertices, i + vertices))
+    mesh = bpy.data.meshes.new(name + "Mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(o)
+    o.location = loc
+    if rot: o.rotation_euler = rot
+    for poly in mesh.polygons:
+        if len(poly.vertices) == 4: poly.use_smooth = True
+    apply_mat(o, mat)
+    if edge >= 0.08 and radius >= 0.25:
+        mod = o.modifiers.new("Manufactured edge radius", "BEVEL")
+        mod.width, mod.segments = min(edge, 0.12), 1
     return o
 
 def uv_sphere(name, loc, scale, mat):
@@ -192,11 +226,26 @@ def bolts_line(start, end, count, radius=0.045, mat=STEEL_WORN):
         cyl("Hex bolt",p,radius,0.035,mat,6,edge=0.006)
 
 def floor_grid(cx,cy,w,h,z=-0.18,spacing=5):
-    # expansion joints and maintenance panel seams
+    # All floor seams for this grid are one mesh object, not hundreds of cubes.
+    verts, faces = [], []
+    def add_strip(x1, y1, x2, y2, width):
+        base = len(verts)
+        dx, dy = x2-x1, y2-y1
+        length = math.hypot(dx, dy)
+        nx, ny = -dy/length*width*0.5, dx/length*width*0.5
+        verts.extend([(x1+nx,y1+ny,z-0.006),(x2+nx,y2+ny,z-0.006),
+                      (x2-nx,y2-ny,z-0.006),(x1-nx,y1-ny,z-0.006)])
+        faces.append((base,base+1,base+2,base+3))
     for x in range(int(-w/2),int(w/2)+1,spacing):
-        cube("Floor expansion joint",(cx+x,cy,z),(0.035,h,0.012),STEEL_BLACK,0)
+        add_strip(cx+x,cy-h/2,cx+x,cy+h/2,0.035)
     for y in range(int(-h/2),int(h/2)+1,spacing):
-        cube("Floor expansion joint",(cx,cy+y,z),(w,0.035,0.012),STEEL_BLACK,0)
+        add_strip(cx-w/2,cy+y,cx+w/2,cy+y,0.035)
+    mesh = bpy.data.meshes.new("Floor expansion joints mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.materials.append(STEEL_BLACK)
+    mesh.update()
+    obj = bpy.data.objects.new("Floor expansion joints", mesh)
+    bpy.context.collection.objects.link(obj)
     # Service sockets are deferred to the optional detail stage.
 
 def hazard_stripe(x,y,z,length,axis="X"):
@@ -899,8 +948,11 @@ def build_output():
     
 
 if STAGE == "base":
+    print("[1/2] Building cavern shell and infrastructure...", flush=True)
     build_environment()
+    print("[1/2] Cavern shell complete. Building five district floors...", flush=True)
     build_spine()
+    print("[2/2] Base geometry complete.", flush=True)
 elif STAGE == "awakening": build_awakening()
 elif STAGE == "power": build_power()
 elif STAGE == "plant": build_plant()
