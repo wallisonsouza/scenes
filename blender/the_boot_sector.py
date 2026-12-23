@@ -58,7 +58,10 @@ scene.render.image_settings.color_mode = "RGBA"
 # -------------------------- MATERIALS ---------------------------------
 def material(name, color, metallic=0.0, rough=0.5, noise_scale=0.0,
              bump_strength=0.0, bump_distance=0.08, variation=0.12):
-    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    m = bpy.data.materials.new(name)
     m.diffuse_color = (*color, 1)
     m.use_nodes = True
     n = m.node_tree.nodes
