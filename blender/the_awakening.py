@@ -22,7 +22,16 @@ for datablocks in (bpy.data.meshes, bpy.data.curves, bpy.data.materials, bpy.dat
 
 scene = bpy.context.scene
 scene.unit_settings.system = "METRIC"
-scene.render.engine = "BLENDER_EEVEE_NEXT"
+# Select an engine supported by the installed Blender build.
+_engines = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+if "BLENDER_EEVEE_NEXT" in _engines:
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
+elif "BLENDER_EEVEE" in _engines:
+    scene.render.engine = "BLENDER_EEVEE"
+elif "CYCLES" in _engines:
+    scene.render.engine = "CYCLES"
+else:
+    scene.render.engine = "BLENDER_WORKBENCH"
 scene.render.resolution_x = 1920
 scene.render.resolution_y = 1080
 scene.render.resolution_percentage = 100
@@ -33,7 +42,12 @@ scene.view_settings.view_transform = "AgX"
 scene.render.image_settings.color_mode = "RGBA"
 scene.render.image_settings.color_depth = "8"
 scene.render.resolution_percentage = 100
-scene.eevee.taa_render_samples = 64
+if scene.render.engine in {"BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"}:
+    # The sample property differs between Blender generations/builds.
+    if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+        scene.eevee.taa_render_samples = 64
+    elif hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_samples"):
+        scene.eevee.taa_samples = 64
 
 world = bpy.data.worlds.new("The First Thought | endless digital void")
 scene.world = world
@@ -217,7 +231,7 @@ torus("Outer broken orbit | structural", (0,0,9), 74, 1.25, METAL, (math.radians
 torus("Middle orbit | cold signal", (0,0,14), 55, 0.48, CYAN, (math.radians(72),math.radians(8),0))
 torus("Inner orbit | ultraviolet", (0,0,18), 37, 0.72, VIOLET, (math.radians(28),math.radians(62),math.radians(15)))
 # Segmented arcs interrupt the rings, creating a broken / unfinished visual language.
-for radius, z, count, material in [(74,9,9,STEEL),(55,14,12,CYAN),(37,18,8,VIOLET)]:
+for radius, z, count, material in [(74,9,9,METAL),(55,14,12,CYAN),(37,18,8,VIOLET)]:
     for i in range(count):
         a = 2*pi*i/count
         x,y = radius*cos(a), radius*sin(a)
